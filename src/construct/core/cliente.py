@@ -47,14 +47,15 @@ def arrancar_sesion(dirs: Directorios, directorio: Path, *, inactividad_s: float
     pid = lanzar_desacoplado(argumentos, registro=registro, entorno=dict(os.environ))
     if aviso is not None:
         aviso("Arrancando la máquina virtual…")
-    limite = time.monotonic() + ESPERA_ARRANQUE_S
+    inicio = time.monotonic()
+    limite = inicio + ESPERA_ARRANQUE_S
     while time.monotonic() < limite:
         info = leer_info(dirs)
         if info is not None:
             return info
         if not proceso_vivo(pid):
             break
-        time.sleep(0.2)
+        time.sleep(0.05 if time.monotonic() - inicio < 2.0 else 0.2)
     detalle = _ultimas_lineas(registro)
     if registro.exists() and registro.stat().st_size >= inicio_registro:
         with registro.open(encoding="utf-8", errors="replace") as archivo:
@@ -77,9 +78,10 @@ async def detener_sesion(info: InfoSesion, *, timeout: float = 60) -> bool:
     canal = await conectar_sesion(info)
     await canal.apagar()
     await canal.cerrar()
-    limite = time.monotonic() + timeout
+    inicio = time.monotonic()
+    limite = inicio + timeout
     while time.monotonic() < limite:
         if not proceso_vivo(info.pid):
             return True
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.05 if time.monotonic() - inicio < 2.0 else 0.2)
     return False
