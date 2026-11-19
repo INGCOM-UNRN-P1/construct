@@ -116,7 +116,7 @@ class RepoHost:
 
     def correr(self, *argumentos: str, aceptar: Sequence[int] = (0,)) -> subprocess.CompletedProcess[str]:
         entorno = {**os.environ, "GIT_DIR": str(self.git_dir), "GIT_WORK_TREE": str(self.proyecto),
-                   "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+                   "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C"}
         salida = subprocess.run([self.git, *argumentos], cwd=self.proyecto, env=entorno, capture_output=True,
                                 text=True, encoding="utf-8", errors="replace", check=False)
         if salida.returncode not in aceptar:
@@ -128,10 +128,15 @@ class RepoHost:
             return
         self.git_dir.parent.mkdir(parents=True, exist_ok=True)
         self.correr("init", "-q", "-b", RAMA)
-        for clave, valor in (("user.name", "construct"), ("user.email", "construct@localhost"),
-                             ("core.autocrlf", "false"), ("core.quotepath", "false"), ("commit.gpgsign", "false"),
-                             ("core.precomposeunicode", "true"), ("gc.auto", "0")):
-            self.correr("config", clave, valor)
+        cfg = self.git_dir / "config"
+        with cfg.open("a", encoding="utf-8") as archivo:
+            archivo.write(
+                "\n[user]\n\tname = construct\n\temail = construct@localhost\n"
+                "[core]\n\tautocrlf = false\n\tquotepath = false\n"
+                "\tprecomposeunicode = true\n\tlongpaths = true\n"
+                "[commit]\n\tgpgsign = false\n"
+                "[gc]\n\tauto = 0\n"
+            )
         info = self.git_dir / "info"
         info.mkdir(exist_ok=True)
         (info / "exclude").write_text("\n".join(EXCLUSIONES) + "\n", encoding="utf-8")
@@ -228,11 +233,28 @@ class SyncManager:
     async def _head_vm(self) -> str:
         return await self._git_vm("rev-parse", "HEAD")
 
+    async def _inspeccionar_vm(self) -> tuple[bool, bool, str | None]:
+        """Devuelve (existe_en_vm, vm_tiene_cambios, head_vm) en un solo viaje al agente."""
+        script = (
+            'if [ ! -d "$1/.git" ]; then printf "NO\\n"; exit 0; fi; '
+            'git -C "$1" rev-parse HEAD || exit 1; '
+            'git -C "$1" status --porcelain --untracked-files=no'
+        )
+        res = await self.canal.correr(["sh", "-c", script, "sh", self.vm])
+        if res.codigo != 0 or res.error:
+            mensaje = res.error or res.errores.decode(errors="replace").strip()
+            raise ErrorDeSync(f"git en la VM falló: {mensaje}")
+        lineas = res.texto().splitlines()
+        if not lineas or lineas[0].strip() == "NO":
+            return False, False, None
+        head_vm = lineas[0].strip()
+        sucio = any(linea.strip() for linea in lineas[1:])
+        tiene_cambios = sucio or head_vm != self.repo.ref(REF_VM)
+        return True, tiene_cambios, head_vm
+
     async def _vm_tiene_cambios(self) -> bool:
-        if not await self._existe_en_vm():
-            return False
-        sucio = await self._git_vm("status", "--porcelain", "--untracked-files=no")
-        return bool(sucio) or await self._head_vm() != self.repo.ref(REF_VM)
+        _, tiene_cambios, _ = await self._inspeccionar_vm()
+        return tiene_cambios
 
     async def _nuevos_en_vm(self) -> list[str]:
         """Archivos que se crearon en la VM y vale la pena traer: de texto, fuera de `.gitignore`,
@@ -263,13 +285,13 @@ class SyncManager:
         if self.repo.fusion_pendiente():
             raise ErrorDeSync("hay una fusión con conflictos sin terminar: resolvela y ejecutá `construct sync`.")
         local = self.repo.foto()
-        existe = await self._existe_en_vm()
+        existe, tiene_cambios, head_vm = await self._inspeccionar_vm()
         base = self.repo.ref(REF_VM) if existe else None
         if existe:
-            if await self._vm_tiene_cambios():
+            if tiene_cambios:
                 raise ErrorDeSync("la VM tiene cambios que el Host todavía no tiene (por ejemplo, de `gaff fix`): "
                                   "ejecutá `construct sync` para traerlos y fusionarlos.")
-            if await self._head_vm() == local:
+            if head_vm == local:
                 return False
         bundle = f"/tmp/construct-{PurePosixPath(self.vm).name}.bundle"
         await self.canal.escribir_archivo(bundle, self._bundle(base))
@@ -280,9 +302,12 @@ class SyncManager:
             clonado = await self.canal.correr(["git", "clone", "-q", "-b", RAMA, bundle, self.vm])
             if not clonado.ok:
                 raise ErrorDeSync(f"no se pudo crear el proyecto en la VM: {clonado.errores.decode(errors='replace')}")
-            for clave, valor in (("user.name", "construct"), ("user.email", "construct@localhost"),
-                                 ("core.autocrlf", "false")):
-                await self._git_vm("config", clave, valor)
+            cfg_vm = (
+                'git -C "$1" config user.name construct && '
+                'git -C "$1" config user.email construct@localhost && '
+                'git -C "$1" config core.autocrlf false'
+            )
+            await self.canal.correr(["sh", "-c", cfg_vm, "sh", self.vm])
         await self.canal.correr(["rm", "-f", bundle])
         self.repo.correr("update-ref", REF_VM, local)
         return True
@@ -294,10 +319,11 @@ class SyncManager:
         interactiva (`construct entrar`, jonesy) también los que se crearon allá (`_nuevos_en_vm`).
         """
         self.repo.inicializar()
-        if not await self._existe_en_vm():
+        existe, tiene_cambios, _ = await self._inspeccionar_vm()
+        if not existe:
             return False, []
         agregados = await self._nuevos_en_vm() if nuevos else []
-        if not agregados and not await self._vm_tiene_cambios():
+        if not agregados and not tiene_cambios:
             return False, []
         if agregados:
             await self._git_vm("add", "--", *agregados)
