@@ -45,7 +45,7 @@ requires-dist = [
     { name = "rich", specifier = ">=13.0.0" },
     { name = "textual", specifier = ">=8.0" },
     { name = "typer", specifier = ">=0.12" },
-    { name = "yutani", git = "https://github.com/INGCOM-UNRN-P1/yutani?rev=6f95ad93c661adb4493414c6cc57534a18e8f2e0" },
+    { name = "yutani", git = "https://github.com/INGCOM-UNRN/yutani?rev=6f95ad93c661adb4493414c6cc57534a18e8f2e0" },
 ]
 
 [package.metadata.requires-dev]
@@ -234,7 +234,7 @@ wheels = [
 [[package]]
 name = "yutani"
 version = "0.1.0"
-source = { git = "https://github.com/INGCOM-UNRN-P1/yutani?rev=6f95ad93c661adb4493414c6cc57534a18e8f2e0#6f95ad93c661adb4493414c6cc57534a18e8f2e0" }
+source = { git = "https://github.com/INGCOM-UNRN/yutani?rev=6f95ad93c661adb4493414c6cc57534a18e8f2e0#6f95ad93c661adb4493414c6cc57534a18e8f2e0" }
 dependencies = [
     { name = "rich" },
     { name = "typer" },
