@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import errno
-import os
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-if os.name == "nt":
+if sys.platform == "win32":
     import msvcrt
 
     def _bloquear(fd: int) -> None:
