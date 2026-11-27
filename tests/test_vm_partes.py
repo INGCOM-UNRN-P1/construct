@@ -67,6 +67,11 @@ def test_discos_reales(tmp_path: Path) -> None:
     assert not discos.preparar(carpeta, imagen, QEMU_IMG).recreado  # misma base: se conserva
     recompilada = ImagenInstalada(Arquitectura.X86_64, "1", 1, base_dir, {"rootfs.qcow2": "bbb"})
     assert discos.preparar(carpeta, recompilada, QEMU_IMG).recreado  # misma versión, otra base
+    nueva_carpeta = base_dir.with_name("instalacion-nueva")
+    shutil.copytree(base_dir, nueva_carpeta)
+    reinstalada = ImagenInstalada(Arquitectura.X86_64, "1", 1, nueva_carpeta, recompilada.archivos)
+    assert discos.preparar(carpeta, reinstalada, QEMU_IMG).recreado  # misma versión y SHA, otra ruta
+    assert not discos.preparar(carpeta, reinstalada, QEMU_IMG).recreado
     assert primera.workspace.stat().st_mtime_ns == marca_workspace  # el trabajo del alumno no se toca
 
 

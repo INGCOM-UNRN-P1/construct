@@ -15,6 +15,7 @@ from yutani.doctor import Chequeo
 
 from construct.core import imagenes
 from construct.core.doctor import Entorno, chequeos, resolver_aceleracion
+from construct.core.sesion import leer_info
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ def preparar(
     except ValueError as error:
         return ResultadoSetup(lista, None, False, f"no se puede elegir la imagen: {error}")
     try:
+        if leer_info(entorno.directorios) is not None:
+            raise imagenes.ErrorDeImagen("apagá la VM con `construct vm stop` antes de instalar una imagen.")
         elegido = (imagenes.manifiesto_local(imagen_local, arquitectura) if imagen_local is not None
                    else obtener(manifiesto))
         imagen, descargada = imagenes.instalar(elegido, arquitectura, entorno.directorios.imagenes,

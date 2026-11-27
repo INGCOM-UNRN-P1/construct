@@ -1,8 +1,8 @@
 """Discos de trabajo de la VM (PLAN §2.2): overlay del sistema y `workspace.qcow2`.
 
 - `vms/<arch>/sistema.qcow2`: overlay sobre la imagen base, con el `backing_file` **relativo**
-  (sin rutas absolutas del Host, ni barras de Windows, dentro del disco). Si cambia la imagen base
-  (su SHA-256, no sólo la versión: una imagen recompilada invalida el overlay), se rehace y el
+  (sin rutas absolutas del Host, ni barras de Windows, dentro del disco). Si cambia la ruta a la
+  base o su SHA-256, el overlay se rehace y el
   sistema vuelve a quedar limpio.
 - `vms/<arch>/workspace.qcow2`: el disco del alumno (`/workspace`). Nunca se borra solo; lo
   formatea el Guest la primera vez.
@@ -60,14 +60,17 @@ def preparar(carpeta: Path, imagen: ImagenInstalada, qemu_img: str) -> Discos:
     except (OSError, json.JSONDecodeError):
         anterior = {}
     huella = imagen.archivos.get("rootfs.qcow2", imagen.version)
-    recrear = not sistema.is_file() or anterior.get("base") != huella
+    respaldo = backing_relativo(sistema, base)
+    ruta_anterior = anterior.get("ruta_base")
+    misma_ruta = ruta_anterior == respaldo or (ruta_anterior is None and anterior.get("imagen") == imagen.version
+                                             and imagen.carpeta.name == imagen.version)
+    recrear = not sistema.is_file() or anterior.get("base") != huella or not misma_ruta
     if recrear:
         temporal = carpeta / "sistema.qcow2.parcial"
         temporal.unlink(missing_ok=True)
-        _qemu_img(qemu_img, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", backing_relativo(temporal, base),
-                  str(temporal))
+        _qemu_img(qemu_img, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", respaldo, str(temporal))
         os.replace(temporal, sistema)
-        estado.write_text(json.dumps({"imagen": imagen.version, "base": huella}), encoding="utf-8")
+        estado.write_text(json.dumps({"imagen": imagen.version, "base": huella, "ruta_base": respaldo}), encoding="utf-8")
     if not workspace.is_file():
         temporal = carpeta / "workspace.qcow2.parcial"
         temporal.unlink(missing_ok=True)

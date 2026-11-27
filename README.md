@@ -76,7 +76,10 @@ construct setup                   # baja la imagen de la VM y te dice qué falta
 construct doctor                  # todo en verde: listo
 ```
 
-Para actualizar: `uv tool upgrade construct` y, si cambió la imagen, `construct setup --forzar`.
+Para actualizar, ejecutá `uv tool upgrade construct`. Si cambió la imagen, apagá la VM con
+`construct vm stop` y ejecutá `construct setup`. Si necesitás reinstalar la misma imagen, agregá
+`--forzar`. En el siguiente arranque, construct vuelve a preparar el disco del sistema y conserva
+el disco de trabajo con tus proyectos.
 
 ## Uso
 

@@ -15,17 +15,18 @@ def test_cli_guest(imagen_prueba: Path, construct_home: Path, tmp_path: Path) ->
     fuente = proyecto / "main.c"
     fuente.write_text('#error Falta sincronizar el cambio\n', encoding="utf-8")
 
-    def cli(*argumentos: str) -> str:
+    def cli(*argumentos: str, codigo: int = 0) -> str:
         resultado = subprocess.run(
             [sys.executable, "-m", "construct", *argumentos], cwd=proyecto, stdin=subprocess.DEVNULL,
             capture_output=True, encoding="utf-8", errors="replace", timeout=300, check=False,
         )
-        assert resultado.returncode == 0, (argumentos, resultado.stdout, resultado.stderr)
+        assert resultado.returncode == codigo, (argumentos, resultado.stdout, resultado.stderr)
         return resultado.stdout
 
     setup = json.loads(cli("setup", "--imagen", str(imagen_prueba), "--json"))
     assert setup["ok"] and setup["imagen"]["descargada"], setup
-    assert Path(setup["imagen"]["carpeta"]).is_relative_to(construct_home)
+    previa = Path(setup["imagen"]["carpeta"])
+    assert previa.is_relative_to(construct_home)
 
     try:
         cli("vm", "start")
@@ -45,7 +46,24 @@ def test_cli_guest(imagen_prueba: Path, construct_home: Path, tmp_path: Path) ->
         assert not sincronizado["cambios_host"] and not sincronizado["cambios_vm"], sincronizado
         actual = json.loads(cli("vm", "status", "--json"))
         assert actual["corriendo"] and actual["vm"]["pid"] == inicial["vm"]["pid"], actual
+
+        en_uso = json.loads(cli("setup", "--imagen", str(imagen_prueba), "--forzar", "--json", codigo=1))
+        assert "construct vm stop" in en_uso["error_imagen"], en_uso
     finally:
         cli("vm", "stop")
 
     assert not json.loads(cli("vm", "status", "--json"))["corriendo"]
+
+    actualizacion = json.loads(cli("setup", "--imagen", str(imagen_prueba), "--forzar", "--json"))
+    nueva = Path(actualizacion["imagen"]["carpeta"])
+    assert actualizacion["ok"] and actualizacion["imagen"]["descargada"], actualizacion
+    assert actualizacion["imagen"]["version"] == setup["imagen"]["version"]
+    assert previa != nueva and previa.is_dir()
+
+    try:
+        cli("vm", "start")
+        assert nueva.is_dir() and not previa.exists()
+        # No subimos el proyecto de nuevo. La compilación lee el workspace que dejó la primera VM.
+        assert json.loads(cli("build", "--json"))["ok"]
+    finally:
+        cli("vm", "stop")
