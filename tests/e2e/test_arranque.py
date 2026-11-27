@@ -110,7 +110,8 @@ def vm(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Conexion, dic
         "-fw_cfg", f"name=opt/construct/token,string={token}",
     ]
     inicio = time.monotonic()
-    proceso = subprocess.Popen(comando, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    with registro.with_name("qemu.log").open("wb") as salida_qemu:
+        proceso = subprocess.Popen(comando, stdout=salida_qemu, stderr=subprocess.STDOUT)
     try:
         sock, _ = servidor.accept()
         conexion = Conexion(sock, factor)
