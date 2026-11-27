@@ -62,7 +62,9 @@ jobs:
       - name: Arrancar la imagen (KVM, o TCG si no hay)
         env:
           CONSTRUCT_IMAGEN_PRUEBA: dist/imagenes/${{ matrix.arch }}
-        run: uv run pytest tests/e2e -v -s --basetemp=diagnostico/arranque --junitxml=diagnostico/arranque.xml
+        run: >-
+          uv run pytest tests/e2e/test_arranque.py -v -s --exigir-imagen
+          --basetemp=diagnostico/arranque --junitxml=diagnostico/arranque.xml
 
       # PLAN §5.1 e2e-kvm: el perfil estudiante de punta a punta por el orquestador del IDE. Sólo con
       # KVM: el runner ARM no lo expone y en TCG cada compilación con ASan tarda minutos (el arranque
@@ -72,7 +74,7 @@ jobs:
           CONSTRUCT_IMAGEN_PRUEBA: dist/imagenes/${{ matrix.arch }}
         run: |
           if [ -e /dev/kvm ]; then
-            uv run pytest tests/test_student_tools_ide.py tests/test_media_artifacts.py -v \
+            uv run pytest tests/test_student_tools_ide.py tests/test_media_artifacts.py -v --exigir-imagen \
               --basetemp=diagnostico/perfil --junitxml=diagnostico/perfil.xml
           else
             echo "::notice::sin KVM en este runner: la integración del perfil corre sólo en x86_64"
@@ -96,8 +98,8 @@ jobs:
             diagnostico/perfil/construct-home*/logs/*.log
 
   # PLAN §5.1 e2e-tcg: los runners alojados de Windows y macOS no exponen WHPX ni HVF, así que la
-  # imagen corre emulada (TCG). Es un smoke test de arranque, handshake y herramientas, con tiempos
-  # amplios; la aceleración real se verifica en la matriz manual (docs/matriz_manual.md).
+  # imagen corre emulada (TCG). Se prueba el arranque directo y el recorrido por la CLI. La aceleración
+  # real se verifica en la matriz manual (docs/matriz_manual.md).
   e2e-tcg:
     name: Arranque en TCG (${{ matrix.os }})
     needs: construir
@@ -133,10 +135,12 @@ jobs:
         run: |
           mkdir diagnostico
           uv run construct doctor --json > diagnostico/doctor.json
-      - name: Arrancar la imagen
+      - name: Probar el arranque y la CLI
         env:
           CONSTRUCT_IMAGEN_PRUEBA: dist/imagenes/${{ matrix.arch }}
-        run: uv run pytest tests/e2e -v -s --basetemp=diagnostico/arranque --junitxml=diagnostico/arranque.xml
+        run: >-
+          uv run pytest tests/e2e -v -s --exigir-imagen
+          --basetemp=diagnostico/arranque --junitxml=diagnostico/arranque.xml
       - name: Guardar registros si falla el arranque
         if: failure()
         uses: actions/upload-artifact@v7
@@ -146,6 +150,7 @@ jobs:
             diagnostico/doctor.json
             diagnostico/arranque.xml
             diagnostico/arranque/vm*/*.log
+            diagnostico/arranque/test_cli_guest*/construct-home/logs/*.log
 
   publicar:
     name: Publicar release

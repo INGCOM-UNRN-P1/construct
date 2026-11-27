@@ -11,7 +11,6 @@ del plan (§3.1): el Host escucha en 127.0.0.1 y QEMU se conecta como cliente.
 
 from __future__ import annotations
 
-import os
 import secrets
 import socket
 import subprocess
@@ -27,12 +26,9 @@ from construct.core.protocolo import PROTOCOLO, Decodificador, Marco, Tipo, codi
 from construct.platform import accel, binarios, host
 from construct.platform.host_info import Arquitectura
 
-IMAGEN = os.environ.get("CONSTRUCT_IMAGEN_PRUEBA")
 FACTOR_TCG = 6
 LATIDO_S = 30
 """El agente corta la sesión (y apaga la VM) tras 3 × LATIDO_S sin nada del Host, como en una sesión real."""
-
-pytestmark = pytest.mark.skipif(not IMAGEN, reason="definí CONSTRUCT_IMAGEN_PRUEBA con la carpeta de la imagen")
 
 CONSOLA = {Arquitectura.X86_64: "ttyS0", Arquitectura.AARCH64: "ttyAMA0"}
 
@@ -85,8 +81,8 @@ class Conexion:
 
 
 @pytest.fixture(scope="module")
-def vm(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Conexion, dict[str, Any], float]]:
-    carpeta = Path(IMAGEN or "")
+def vm(imagen_prueba: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Conexion, dict[str, Any], float]]:
+    carpeta = imagen_prueba
     elegida = accel.detectar(host())
     qemu = binarios.buscar_qemu(host(), elegida.arquitectura_guest)
     assert qemu is not None, "no se encontró QEMU"
