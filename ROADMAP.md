@@ -33,6 +33,8 @@ La suite local con `uv run --locked pytest -q` en Linux dio 372 pruebas aprobada
 
 4. Publicá el candidato aprobado y cambiá `IMAGEN_VERSION` cuando el manifiesto y sus archivos estén disponibles. Documentá en el README qué revisión de construct instala esa imagen, para que el laboratorio pueda repetir la prueba con la misma combinación. Verificá `construct setup` sin argumentos y `construct doctor` desde un entorno limpio.
 
+   **Validado (30/11/2026).** El tag `imagen-v0.1.0` sobre `e52bc66` publicó el release con las imágenes `x86_64` y `aarch64`, `imagenes.json` y `SHA256SUMS`. Las notas del release registran la revisión y el protocolo, gracias al commit `0b65202`. `IMAGEN_VERSION` ya valía `0.1.0`, y el commit `e52bc66` documenta en el README y en el manual qué imagen instala cada versión de construct. La corrida pasó la construcción y el arranque en ambas arquitecturas de Linux y las pruebas de TCG en Windows y macOS antes de publicar. En Linux con KVM, `construct setup` sin argumentos instaló la imagen en un `CONSTRUCT_HOME` vacío en 29 s, y `construct doctor` quedó en verde con `mother doctor` adentro. Un proyecto en una ruta con espacio y tilde compiló y corrió. Después de `construct setup --forzar`, el mismo `workspace.qcow2` conservó el proyecto y volvió a compilar una edición. [Release](https://github.com/INGCOM-UNRN-P1/construct/releases/tag/imagen-v0.1.0) · [Corrida del release](https://github.com/INGCOM-UNRN-P1/construct/actions/runs/46412477085)
+
 **Cierre.** Registrá el tag, las corridas exitosas por arquitectura y sistema, la instalación limpia y el resultado de la actualización con un proyecto en el disco de trabajo.
 
 ### 2. Cerrar la verificación en equipos de la cátedra · P0
