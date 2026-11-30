@@ -5,7 +5,8 @@ Este recorrido usa la línea de comandos. En [el IDE](ide.md) tenés las mismas 
 ## 1. Crear la carpeta
 
 ```bash
-mkdir hola && cd hola
+mkdir hola
+cd hola
 ```
 
 Creá `hola.c` con tu editor:
