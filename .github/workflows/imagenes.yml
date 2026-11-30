@@ -176,4 +176,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/release/* --title "Imágenes del Guest ${GITHUB_REF_NAME#imagen-}" \
-            --notes "Imágenes x86_64 y aarch64 del Guest de construct. Se instalan con \`construct setup\`."
+            --notes "Imágenes x86_64 y aarch64 del Guest de construct, construidas y probadas desde la revisión ${GITHUB_SHA} (protocolo $(jq .protocolo dist/release/imagenes.json)). Se instalan con \`construct setup\`."
