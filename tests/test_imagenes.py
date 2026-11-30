@@ -284,3 +284,17 @@ def test_imagen_local_incompleta(tmp_path: Path) -> None:
         imagenes.manifiesto_local(carpeta, Arquitectura.X86_64)
     with pytest.raises(imagenes.ErrorDeImagen, match="no existe la carpeta"):
         imagenes.manifiesto_local(tmp_path / "nada", Arquitectura.X86_64)
+
+
+def test_readme_documenta_la_imagen_por_defecto() -> None:
+    """El README dice qué imagen instala esta versión de construct, para repetir la prueba del laboratorio."""
+    import tomllib
+
+    raiz = Path(__file__).resolve().parents[1]
+    version = tomllib.loads((raiz / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    filas = [linea for linea in (raiz / "README.md").read_text(encoding="utf-8").splitlines()
+             if linea.startswith(f"| {version} |")]
+    assert len(filas) == 1, f"falta en el README la fila de construct {version}"
+    assert f"imagen-v{imagenes.IMAGEN_VERSION}" in filas[0]
+    assert f"| {min(imagenes.PROTOCOLOS_SOPORTADOS)} |" in filas[0]
+    assert f"imagen-v{imagenes.IMAGEN_VERSION}/imagenes.json" in imagenes.MANIFIESTO_POR_DEFECTO

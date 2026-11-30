@@ -81,6 +81,13 @@ Para actualizar, ejecutá `uv tool upgrade construct`. Si cambió la imagen, apa
 `--forzar`. En el siguiente arranque, construct vuelve a preparar el disco del sistema y conserva
 el disco de trabajo con tus proyectos.
 
+Cada versión de construct instala una imagen fija del Guest. Para repetir una prueba del laboratorio
+con la misma combinación, instalá esa revisión de construct y ejecutá `construct setup`:
+
+| construct | Imagen del Guest | Revisión de la imagen | Protocolo |
+| --- | --- | --- | --- |
+| 0.1.0 | [`imagen-v0.1.0`](https://github.com/INGCOM-UNRN-P1/construct/releases/tag/imagen-v0.1.0) | la que figura en las notas del release | 1 |
+
 ## Uso
 
 ```bash
