@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from construct.core.imagenes import ARCHIVOS_DE_IMAGEN
 from construct.platform.accel import SondasAceleracion
 from construct.platform.binarios import SondasBinarios
 from construct.platform.host_info import Arquitectura, Distro, HostInfo, Sistema
@@ -62,6 +64,25 @@ def construct_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     raiz = tmp_path / "construct-home"
     monkeypatch.setenv("CONSTRUCT_HOME", str(raiz))
     return raiz
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--exigir-imagen", action="store_true", help="Exigí una imagen del Guest en las pruebas de VM.")
+
+
+@pytest.fixture(scope="session")
+def imagen_prueba(pytestconfig: pytest.Config) -> Path:
+    origen = os.environ.get("CONSTRUCT_IMAGEN_PRUEBA")
+    if not origen:
+        mensaje = "definí CONSTRUCT_IMAGEN_PRUEBA con la carpeta de la imagen"
+        if pytestconfig.getoption("--exigir-imagen"):
+            pytest.fail(mensaje, pytrace=False)
+        pytest.skip(mensaje)
+    carpeta = Path(origen).resolve()
+    faltan = [nombre for nombre in ARCHIVOS_DE_IMAGEN if not (carpeta / nombre).is_file()]
+    if faltan:
+        pytest.fail(f"imagen incompleta en {carpeta}: faltan {', '.join(faltan)}", pytrace=False)
+    return carpeta
 
 
 FUENTES_AGENTE = Path(__file__).resolve().parent.parent / "vm_image" / "guest_agent"

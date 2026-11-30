@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import http.server
+import io
 import json
 import threading
 from collections.abc import Iterator
@@ -21,7 +22,7 @@ def publicar(carpeta: Path, version: str = "0.1.0", *, protocolo: int = 1, corro
     entradas = {}
     for arq in arquitecturas:
         archivos = []
-        for nombre in ("vmlinuz", "rootfs.qcow2"):
+        for nombre in imagenes.ARCHIVOS_DE_IMAGEN:
             contenido = f"{arq}-{nombre}-{version}".encode() * 1000
             publicado = f"{nombre}-{arq}-{version}"
             (carpeta / publicado).write_bytes(contenido)
@@ -41,7 +42,7 @@ def test_instala_y_registra(tmp_path: Path) -> None:
                                            progreso=lambda *a: avances.append(a))
     assert descargada and imagen.completa()
     assert imagen.ruta("rootfs.qcow2").read_bytes().startswith(b"x86_64-rootfs.qcow2-0.1.0")
-    assert {nombre for nombre, _, _ in avances} == {"vmlinuz", "rootfs.qcow2"}
+    assert {nombre for nombre, _, _ in avances} == set(imagenes.ARCHIVOS_DE_IMAGEN)
     registrada = imagenes.instalada(tmp_path / "imagenes", Arquitectura.X86_64)
     assert registrada == imagen
     assert imagenes.instalada(tmp_path / "imagenes", Arquitectura.AARCH64) is None
@@ -50,19 +51,88 @@ def test_instala_y_registra(tmp_path: Path) -> None:
 def test_no_vuelve_a_bajar_lo_que_ya_esta_salvo_que_se_fuerce(tmp_path: Path) -> None:
     manifiesto = imagenes.obtener_manifiesto(str(publicar(tmp_path / "release")))
     destino = tmp_path / "imagenes"
-    imagenes.instalar(manifiesto, Arquitectura.AARCH64, destino)
+    previa, _ = imagenes.instalar(manifiesto, Arquitectura.AARCH64, destino)
     assert imagenes.instalar(manifiesto, Arquitectura.AARCH64, destino)[1] is False
-    assert imagenes.instalar(manifiesto, Arquitectura.AARCH64, destino, forzar=True)[1] is True
+    previa.ruta("rootfs.qcow2").write_bytes(b"daniada")
+    nueva, descargada = imagenes.instalar(manifiesto, Arquitectura.AARCH64, destino, forzar=True)
+    assert descargada and nueva.version == previa.version and nueva.carpeta != previa.carpeta
+    assert nueva.ruta("rootfs.qcow2").read_bytes().startswith(b"aarch64-rootfs.qcow2-0.1.0")
+    assert previa.ruta("rootfs.qcow2").read_bytes() == b"daniada"
+    assert imagenes.instalada(destino, Arquitectura.AARCH64) == nueva
 
 
-def test_version_nueva_reemplaza_y_borra_la_anterior(tmp_path: Path) -> None:
+def test_version_nueva_retiene_la_anterior_hasta_que_arranque_la_vm(tmp_path: Path) -> None:
     destino = tmp_path / "imagenes"
     vieja, _ = imagenes.instalar(imagenes.obtener_manifiesto(str(publicar(tmp_path / "r1", "0.1.0"))),
                                  Arquitectura.X86_64, destino)
     nueva, descargada = imagenes.instalar(imagenes.obtener_manifiesto(str(publicar(tmp_path / "r2", "0.2.0"))),
                                           Arquitectura.X86_64, destino)
     assert descargada and nueva.version == "0.2.0"
+    assert vieja.completa() and imagenes.instalada(destino, Arquitectura.X86_64) == nueva
+    with imagenes.uso_exclusivo(destino):
+        imagenes.retirar_anteriores(destino, nueva)
     assert not vieja.carpeta.exists()
+    assert nueva.completa()
+
+
+def test_descarga_interrumpida_deja_activa_la_imagen_previa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    destino = tmp_path / "imagenes"
+    arq = Arquitectura.X86_64
+    manifiesto = imagenes.obtener_manifiesto(str(publicar(tmp_path / "release")))
+    previa, _ = imagenes.instalar(manifiesto, arq, destino)
+    abrir = imagenes._abrir
+
+    class DescargaInterrumpida(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            raise ConnectionResetError("conexión interrumpida")
+
+    def abrir_con_falla(url: str) -> Any:
+        return DescargaInterrumpida() if "rootfs.qcow2" in url else abrir(url)
+
+    monkeypatch.setattr(imagenes, "_abrir", abrir_con_falla)
+    with pytest.raises(imagenes.ErrorDeImagen, match="no se pudo completar rootfs.qcow2"):
+        imagenes.instalar(manifiesto, arq, destino, forzar=True)
+    assert imagenes.instalada(destino, arq) == previa and previa.completa()
+    assert list((destino / arq.value).iterdir()) == [previa.carpeta]
+
+
+def test_instalar_respeta_el_bloqueo_de_la_vm(tmp_path: Path) -> None:
+    destino = tmp_path / "imagenes"
+    manifiesto = imagenes.obtener_manifiesto(str(publicar(tmp_path / "release")))
+    arq = Arquitectura.X86_64
+    with imagenes.uso_exclusivo(destino):
+        with pytest.raises(imagenes.ErrorDeImagen, match="construct vm stop"):
+            imagenes.instalar(manifiesto, arq, destino)
+        assert imagenes.instalada(destino, arq) is None
+    assert imagenes.instalar(manifiesto, arq, destino)[1]
+
+
+def test_manifiesto_incompleto_no_reemplaza_la_imagen_previa(tmp_path: Path) -> None:
+    destino = tmp_path / "imagenes"
+    arq = Arquitectura.X86_64
+    manifiesto = imagenes.obtener_manifiesto(str(publicar(tmp_path / "release")))
+    previa, _ = imagenes.instalar(manifiesto, arq, destino)
+    parcial = imagenes.Manifiesto("0.2.0", manifiesto.protocolo, {arq: manifiesto.imagenes[arq][:1]}, manifiesto.origen)
+    with pytest.raises(imagenes.ErrorDeImagen, match="le faltan archivos"):
+        imagenes.instalar(parcial, arq, destino)
+    assert imagenes.instalada(destino, arq) == previa
+
+
+def test_inventario_anterior_registra_una_carpeta_por_version(tmp_path: Path) -> None:
+    arq = Arquitectura.X86_64
+    manifiesto = imagenes.obtener_manifiesto(str(publicar(tmp_path / "release")))
+    anterior = construir(tmp_path / arq.value / manifiesto.version)
+    (tmp_path / imagenes.INVENTARIO).write_text(json.dumps({arq.value: {
+        "version": manifiesto.version, "protocolo": manifiesto.protocolo,
+        "archivos": {a.nombre: a.sha256 for a in manifiesto.imagenes[arq]},
+    }}), encoding="utf-8")
+    registrada = imagenes.instalada(tmp_path, arq)
+    assert registrada is not None and registrada.carpeta == anterior and registrada.completa()
+    nueva, _ = imagenes.instalar(manifiesto, arq, tmp_path, forzar=True)
+    assert anterior.is_dir()
+    with imagenes.uso_exclusivo(tmp_path):
+        imagenes.retirar_anteriores(tmp_path, nueva)
+    assert not anterior.exists() and nueva.completa()
 
 
 def test_sha_que_no_coincide_no_deja_nada(tmp_path: Path) -> None:
@@ -71,7 +141,7 @@ def test_sha_que_no_coincide_no_deja_nada(tmp_path: Path) -> None:
     with pytest.raises(imagenes.ErrorDeImagen, match="se bajó dañado"):
         imagenes.instalar(manifiesto, Arquitectura.X86_64, destino)
     assert not list(destino.rglob("*.parcial"))
-    assert not (destino / "x86_64" / "0.1.0" / "rootfs.qcow2").exists()
+    assert not list((destino / "x86_64").iterdir())
     assert imagenes.instalada(destino, Arquitectura.X86_64) is None
 
 
@@ -194,7 +264,7 @@ def test_imagen_local_reconstruida_se_reinstala(tmp_path: Path) -> None:
     construir(dist / "x86_64", marca="2")
     nueva, copiada = imagenes.instalar(imagenes.manifiesto_local(dist, Arquitectura.X86_64), Arquitectura.X86_64,
                                        tmp_path / "imagenes")
-    assert copiada and nueva.version != previa.version and not previa.carpeta.exists()
+    assert copiada and nueva.version != previa.version and previa.completa()
 
 
 def test_imagen_local_con_release(tmp_path: Path) -> None:
@@ -214,3 +284,17 @@ def test_imagen_local_incompleta(tmp_path: Path) -> None:
         imagenes.manifiesto_local(carpeta, Arquitectura.X86_64)
     with pytest.raises(imagenes.ErrorDeImagen, match="no existe la carpeta"):
         imagenes.manifiesto_local(tmp_path / "nada", Arquitectura.X86_64)
+
+
+def test_readme_documenta_la_imagen_por_defecto() -> None:
+    """El README dice qué imagen instala esta versión de construct, para repetir la prueba del laboratorio."""
+    import tomllib
+
+    raiz = Path(__file__).resolve().parents[1]
+    version = tomllib.loads((raiz / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    filas = [linea for linea in (raiz / "README.md").read_text(encoding="utf-8").splitlines()
+             if linea.startswith(f"| {version} |")]
+    assert len(filas) == 1, f"falta en el README la fila de construct {version}"
+    assert f"imagen-v{imagenes.IMAGEN_VERSION}" in filas[0]
+    assert f"| {min(imagenes.PROTOCOLOS_SOPORTADOS)} |" in filas[0]
+    assert f"imagen-v{imagenes.IMAGEN_VERSION}/imagenes.json" in imagenes.MANIFIESTO_POR_DEFECTO

@@ -16,26 +16,30 @@ El CI publica, junto con cada versión de la imagen, un manifiesto JSON:
 ```
 
 Las `url` relativas se resuelven contra la del manifiesto (así sirven igual un *release* de GitHub
-que una carpeta local con `file://`). Cada archivo se baja a un `.parcial`, se verifica su SHA-256 y
-recién entonces se renombra; el inventario `instaladas.json` registra qué versión hay por arquitectura.
+que una carpeta local con `file://`). La imagen se descarga a una carpeta aparte y sólo se activa en
+`instaladas.json` después de verificar el SHA-256 de todos sus archivos.
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
 import re
 import shutil
+import tempfile
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
+from construct.platform import locks
 from construct.platform.host_info import Arquitectura
 
 SCHEMA_MANIFIESTO = "1.0.0"
@@ -60,6 +64,18 @@ Progreso = Callable[[str, int, int | None], None]
 
 class ErrorDeImagen(ValueError):
     """No se pudo obtener, verificar o encontrar la imagen del Guest."""
+
+
+@contextmanager
+def uso_exclusivo(directorio: Path) -> Iterator[None]:
+    """Comparte el bloqueo del inventario entre la instalación y la sesión de QEMU."""
+    try:
+        directorio.mkdir(parents=True, exist_ok=True)
+        with locks.exclusivo(directorio / "uso.lock"):
+            yield
+    except locks.BloqueoOcupado:
+        raise ErrorDeImagen("la VM está en uso o ya hay una instalación en curso. "
+                            "Esperá a que termine o apagá la VM con `construct vm stop` y volvé a intentar.") from None
 
 
 @dataclass(frozen=True)
@@ -213,7 +229,9 @@ class ImagenInstalada:
         return self.carpeta / nombre
 
     def completa(self) -> bool:
-        return all(self.ruta(nombre).is_file() for nombre in self.archivos)
+        return set(ARCHIVOS_DE_IMAGEN) <= self.archivos.keys() and all(
+            self.ruta(nombre).is_file() for nombre in self.archivos
+        )
 
 
 def _leer_inventario(directorio: Path) -> dict[str, Any]:
@@ -231,29 +249,57 @@ def instalada(directorio: Path, arquitectura: Arquitectura) -> ImagenInstalada |
     entrada = _leer_inventario(directorio).get(arquitectura.value)
     if not isinstance(entrada, dict):
         return None
-    return ImagenInstalada(arquitectura, str(entrada.get("version", "")), int(entrada.get("protocolo", 0)),
-                           directorio / arquitectura.value / str(entrada.get("version", "")),
-                           dict(entrada.get("archivos", {})))
+    version = str(entrada.get("version", ""))
+    nombre = str(entrada.get("carpeta", version))
+    if not _NOMBRE_SEGURO.fullmatch(nombre) or ".." in nombre:
+        raise ErrorDeImagen(f"el inventario de imágenes en {directorio} tiene una carpeta inválida.")
+    return ImagenInstalada(arquitectura, version, int(entrada.get("protocolo", 0)),
+                           directorio / arquitectura.value / nombre, dict(entrada.get("archivos", {})))
 
 
-def _registrar(directorio: Path, imagen: ImagenInstalada) -> None:
-    inventario = _leer_inventario(directorio)
-    inventario[imagen.arquitectura.value] = {"version": imagen.version, "protocolo": imagen.protocolo,
-                                             "archivos": imagen.archivos}
+def _guardar_inventario(directorio: Path, inventario: dict[str, Any]) -> None:
     temporal = directorio / (INVENTARIO + ".parcial")
-    temporal.write_text(json.dumps(inventario, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporal, directorio / INVENTARIO)
+    try:
+        temporal.write_text(json.dumps(inventario, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporal, directorio / INVENTARIO)
+    except OSError:
+        temporal.unlink(missing_ok=True)
+        raise
+
+
+def _anteriores(entrada: dict[str, Any]) -> list[str]:
+    anteriores = entrada.get("anteriores")
+    if not isinstance(anteriores, list):
+        return []
+    return [nombre for nombre in anteriores
+            if isinstance(nombre, str) and _NOMBRE_SEGURO.fullmatch(nombre) and ".." not in nombre]
+
+
+def retirar_anteriores(directorio: Path, imagen: ImagenInstalada) -> None:
+    """Libera bases anteriores después de que QEMU arrancó con la actual, bajo el bloqueo."""
+    inventario = _leer_inventario(directorio)
+    entrada = inventario[imagen.arquitectura.value]
+    anteriores = _anteriores(entrada)
+    pendientes = []
+    for nombre in anteriores:
+        if nombre != imagen.carpeta.name:
+            carpeta = imagen.carpeta.with_name(nombre)
+            shutil.rmtree(carpeta, ignore_errors=True)
+            if carpeta.exists():
+                pendientes.append(nombre)
+    if pendientes != anteriores:
+        entrada["anteriores"] = pendientes
+        _guardar_inventario(directorio, inventario)
 
 
 # --- Descarga ------------------------------------------------------------------------------------
 
 
 def _descargar(archivo: ArchivoDeImagen, destino: Path, progreso: Progreso | None) -> None:
-    parcial = destino.with_name(destino.name + ".parcial")
     suma = hashlib.sha256()
     bajados = 0
     try:
-        with _abrir(archivo.url) as respuesta, parcial.open("wb") as salida:
+        with _abrir(archivo.url) as respuesta, destino.open("wb") as salida:
             total = archivo.tamano or (int(respuesta.headers["Content-Length"])
                                        if respuesta.headers.get("Content-Length") else None)
             while bloque := respuesta.read(BLOQUE):
@@ -266,9 +312,8 @@ def _descargar(archivo: ArchivoDeImagen, destino: Path, progreso: Progreso | Non
             raise ErrorDeImagen(
                 f"{archivo.nombre} se bajó dañado (el SHA-256 no coincide): ejecutá `construct setup` de nuevo."
             )
-        os.replace(parcial, destino)
-    finally:
-        parcial.unlink(missing_ok=True)
+    except (OSError, http.client.HTTPException) as error:
+        raise ErrorDeImagen(f"no se pudo completar {archivo.nombre} ({error}): ejecutá `construct setup` de nuevo.") from None
 
 
 def instalar(manifiesto: Manifiesto, arquitectura: Arquitectura, directorio: Path, *, forzar: bool = False,
@@ -284,18 +329,39 @@ def instalar(manifiesto: Manifiesto, arquitectura: Arquitectura, directorio: Pat
         disponibles = ", ".join(a.value for a in manifiesto.imagenes) or "ninguna"
         raise ErrorDeImagen(f"el manifiesto {manifiesto.origen} no trae una imagen {arquitectura.value} "
                             f"(trae: {disponibles}).")
-    previa = instalada(directorio, arquitectura)
     esperados = {a.nombre: a.sha256 for a in archivos}
-    if not forzar and previa is not None and previa.version == manifiesto.version \
-            and previa.archivos == esperados and previa.completa():
-        return previa, False
+    if faltan := set(ARCHIVOS_DE_IMAGEN) - esperados.keys():
+        raise ErrorDeImagen(f"al manifiesto {manifiesto.origen} le faltan archivos para {arquitectura.value}: "
+                            f"{', '.join(sorted(faltan))}.")
+    if len(esperados) != len(archivos):
+        raise ErrorDeImagen(f"el manifiesto {manifiesto.origen} repite archivos para {arquitectura.value}.")
+    try:
+        with uso_exclusivo(directorio):
+            previa = instalada(directorio, arquitectura)
+            if not forzar and previa is not None and previa.version == manifiesto.version \
+                    and previa.protocolo == manifiesto.protocolo and previa.archivos == esperados and previa.completa():
+                return previa, False
 
-    carpeta = directorio / arquitectura.value / manifiesto.version
-    carpeta.mkdir(parents=True, exist_ok=True)
-    for archivo in archivos:
-        _descargar(archivo, carpeta / archivo.nombre, progreso)
-    imagen = ImagenInstalada(arquitectura, manifiesto.version, manifiesto.protocolo, carpeta, esperados)
-    _registrar(directorio, imagen)
-    if previa is not None and previa.carpeta != carpeta and previa.carpeta.parent == carpeta.parent:
-        shutil.rmtree(previa.carpeta, ignore_errors=True)  # La versión anterior ya no se usa.
-    return imagen, True
+            inventario = _leer_inventario(directorio)
+            anteriores = [] if previa is None else [*_anteriores(inventario[arquitectura.value]), previa.carpeta.name]
+            raiz = directorio / arquitectura.value
+            raiz.mkdir(exist_ok=True)
+            carpeta = raiz / Path(tempfile.mkdtemp(prefix="instalacion-", dir=raiz)).name
+            try:
+                for archivo in archivos:
+                    _descargar(archivo, carpeta / archivo.nombre, progreso)
+            except BaseException:
+                shutil.rmtree(carpeta, ignore_errors=True)
+                raise
+
+            imagen = ImagenInstalada(arquitectura, manifiesto.version, manifiesto.protocolo, carpeta, esperados)
+            inventario[arquitectura.value] = {"version": imagen.version, "protocolo": imagen.protocolo,
+                                            "carpeta": carpeta.name, "archivos": esperados, "anteriores": anteriores}
+            try:
+                _guardar_inventario(directorio, inventario)
+            except OSError:
+                shutil.rmtree(carpeta, ignore_errors=True)
+                raise
+            return imagen, True
+    except OSError as error:
+        raise ErrorDeImagen(f"no se pudo instalar la imagen en {directorio} ({error}).") from None

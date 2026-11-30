@@ -191,6 +191,12 @@ class Sesion:
             await asyncio.sleep(LATIDO_S)
 
     async def correr(self) -> int:
+        with imagenes.uso_exclusivo(self.dirs.imagenes):
+            if leer_info(self.dirs) is not None:
+                raise ErrorDeSesion("ya hay una sesión corriendo")
+            return await self._correr()
+
+    async def _correr(self) -> int:
         entorno = Entorno(host=host(), config=self.config, directorios=self.dirs)
         elegida = resolver_aceleracion(entorno)
         arq = elegida.arquitectura_guest
@@ -230,6 +236,10 @@ class Sesion:
         try:
             lector, escritor = await self._esperar_agente(conexion_agente, proceso)
             self.agente, hola = await aceptar(lector, escritor, token_agente, timeout=30, bienvenida={"latido_s": LATIDO_S})
+            try:
+                imagenes.retirar_anteriores(self.dirs.imagenes, imagen)
+            except (OSError, imagenes.ErrorDeImagen) as error:
+                print(f"No se pudieron retirar las imágenes anteriores: {error}", flush=True)
             servidor_agente.close()
             self.agente.sin_dueno = self.del_agente
             self.descripcion = {"arquitectura": arq.value, "acelerador": elegida.acelerador.value,
@@ -286,9 +296,6 @@ def main(argv: list[str] | None = None) -> int:
     config = cargar(args.config) if args.config else Config()
     dirs = directorios()
     dirs.crear()
-    if leer_info(dirs) is not None:
-        print("ya hay una sesión corriendo", file=sys.stderr)
-        return 1
     sesion = Sesion(dirs, config, args.inactividad)
 
     async def correr() -> int:
@@ -302,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return asyncio.run(correr())
-    except (ErrorDeSesion, discos.ErrorDeDiscos, imagenes.ErrorDeImagen, ValueError) as error:
+    except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr, flush=True)
         return 1
     except KeyboardInterrupt:

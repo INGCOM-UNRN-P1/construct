@@ -1,0 +1,60 @@
+site_name: Manual de construct
+site_description: IDE pedagógico y máquina virtual del perfil estudiante de Programación 1 (UNRN Sede Andina).
+site_url: https://ingcom-unrn-p1.github.io/construct/
+repo_url: https://github.com/INGCOM-UNRN-P1/construct
+repo_name: INGCOM-UNRN-P1/construct
+edit_uri: edit/main/docs/
+copyright: GPL-3.0-or-later · Ingeniería en Computación, UNRN Sede Andina
+docs_dir: docs
+strict: true
+validation:
+  anchors: warn
+  unrecognized_links: warn
+
+nav:
+  - Inicio: index.md
+  - Instalación: instalacion.md
+  - Primera práctica: primera-practica.md
+  - Comandos: comandos.md
+  - El IDE (construct ui): ide.md
+  - Configuración: configuracion.md
+  - Problemas frecuentes: problemas.md
+  - Desarrollo:
+      - Construir y probar: desarrollo.md
+      - Protocolo construct-ctl: protocolo.md
+      - Matriz manual de verificación: matriz_manual.md
+
+theme:
+  name: material
+  language: es
+  features:
+    - content.code.copy
+    - content.tabs.link
+    - navigation.footer
+    - navigation.sections
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Pasar al modo oscuro
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Pasar al modo claro
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true

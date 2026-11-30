@@ -5,6 +5,8 @@ IDE pedagógico y orquestador de máquina virtual del perfil `estudiante` de Pro
 de las herramientas dentro de una VM Debian acelerada por hardware, con la misma experiencia en
 Windows, macOS y Linux.
 
+📖 **Manual:** <https://ingcom-unrn-p1.github.io/construct/>
+
 > **Estado:** Fases 1 a 6 de [`PLAN.md`](PLAN.md) implementadas: la línea de comandos completa, el
 > IDE en la terminal (`construct ui`) y `construct jonesy`, verificados en Linux con KVM. Falta
 > completar la [matriz manual](docs/matriz_manual.md) en Windows, macOS y las terminales reales.
@@ -76,7 +78,17 @@ construct setup                   # baja la imagen de la VM y te dice qué falta
 construct doctor                  # todo en verde: listo
 ```
 
-Para actualizar: `uv tool upgrade construct` y, si cambió la imagen, `construct setup --forzar`.
+Para actualizar, ejecutá `uv tool upgrade construct`. Si cambió la imagen, apagá la VM con
+`construct vm stop` y ejecutá `construct setup`. Si necesitás reinstalar la misma imagen, agregá
+`--forzar`. En el siguiente arranque, construct vuelve a preparar el disco del sistema y conserva
+el disco de trabajo con tus proyectos.
+
+Cada versión de construct instala una imagen fija del Guest. Para repetir una prueba del laboratorio
+con la misma combinación, instalá esa revisión de construct y ejecutá `construct setup`:
+
+| construct | Imagen del Guest | Revisión de la imagen | Protocolo |
+| --- | --- | --- | --- |
+| 0.1.0 | [`imagen-v0.1.0`](https://github.com/INGCOM-UNRN-P1/construct/releases/tag/imagen-v0.1.0) | la que figura en las notas del release | 1 |
 
 ## Uso
 

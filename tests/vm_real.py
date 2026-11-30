@@ -1,7 +1,7 @@
 """Una sesión de VM real para las suites de integración (PLAN Fase 6, §5.1 `e2e-kvm`).
 
-Necesita la imagen armada con `vm_image/build_vm.sh` en `CONSTRUCT_IMAGEN_PRUEBA` (la misma
-variable que `tests/e2e`) y QEMU; sin eso, las pruebas se saltean. La imagen se instala en un
+Usa la imagen armada con `vm_image/build_vm.sh` en `CONSTRUCT_IMAGEN_PRUEBA` (la misma
+variable que `tests/e2e`). Si indicás una imagen, también necesitás QEMU. La imagen se instala en un
 `CONSTRUCT_HOME` temporal como lo haría `construct setup` y la sesión se arranca como la arranca
 la CLI: un proceso desacoplado que queda vivo entre comandos.
 """
@@ -25,7 +25,7 @@ from construct.core.config import Config
 from construct.core.orquestador import Orquestador, Proyecto
 from construct.core.sesion import InfoSesion
 from construct.core.sync_manager import SyncManager
-from construct.platform import host
+from construct.platform import binarios, host
 from construct.platform.paths import directorios
 
 GIT = shutil.which("git") or "git"
@@ -38,20 +38,18 @@ class VMReal:
 
 
 @pytest.fixture(scope="session")
-def vm_real(tmp_path_factory: pytest.TempPathFactory) -> Iterator[VMReal]:
-    origen = os.environ.get("CONSTRUCT_IMAGEN_PRUEBA")
-    if not origen:
-        pytest.skip("definí CONSTRUCT_IMAGEN_PRUEBA con la carpeta de la imagen")
-    arquitectura = host().arquitectura
-    if arquitectura is None or not shutil.which(f"qemu-system-{arquitectura.value}"):
-        pytest.skip("hace falta QEMU para la arquitectura de este Host")
+def vm_real(imagen_prueba: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[VMReal]:
+    anfitrion = host()
+    arquitectura = anfitrion.arquitectura
+    if arquitectura is None or binarios.buscar_qemu(anfitrion, arquitectura) is None:
+        pytest.fail("hace falta QEMU para la arquitectura de este Host", pytrace=False)
     home = tmp_path_factory.mktemp("construct-home")
     previo = os.environ.get("CONSTRUCT_HOME")
     os.environ["CONSTRUCT_HOME"] = str(home)  # lo hereda el proceso de la sesión
     try:
         dirs = directorios()
         dirs.crear()
-        imagenes.instalar(imagenes.manifiesto_local(Path(origen), arquitectura), arquitectura, dirs.imagenes)
+        imagenes.instalar(imagenes.manifiesto_local(imagen_prueba, arquitectura), arquitectura, dirs.imagenes)
         info = arrancar_sesion(dirs, home)
         yield VMReal(home, info)
         asyncio.run(detener_sesion(info))
