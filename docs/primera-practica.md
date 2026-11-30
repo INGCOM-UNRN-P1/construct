@@ -51,7 +51,7 @@ construct fix                     # arreglos automáticos de estilo, de vuelta e
 
 ```bash
 construct run                     # compila y ejecuta, conectado a tu terminal
-construct run -- uno dos          # con argumentos para el programa
+construct run programa uno dos    # con argumentos para el programa
 construct run --tetsuo            # con AddressSanitizer y UBSan, explicados por tetsuo
 construct run --aislado           # confinado por nostromo, con límites de tiempo y memoria
 ```
