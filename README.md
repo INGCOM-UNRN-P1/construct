@@ -5,6 +5,8 @@ IDE pedagógico y orquestador de máquina virtual del perfil `estudiante` de Pro
 de las herramientas dentro de una VM Debian acelerada por hardware, con la misma experiencia en
 Windows, macOS y Linux.
 
+📖 **Manual:** <https://ingcom-unrn-p1.github.io/construct/>
+
 > **Estado:** Fases 1 a 6 de [`PLAN.md`](PLAN.md) implementadas: la línea de comandos completa, el
 > IDE en la terminal (`construct ui`) y `construct jonesy`, verificados en Linux con KVM. Falta
 > completar la [matriz manual](docs/matriz_manual.md) en Windows, macOS y las terminales reales.

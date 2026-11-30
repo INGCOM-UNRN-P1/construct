@@ -16,3 +16,4 @@ htmlcov/
 # Binarios del agente compilados a mano con make en vm_image/guest_agent.
 vm_image/guest_agent/construct_daemon
 vm_image/guest_agent/libconstruct_preload.so
+/site/
