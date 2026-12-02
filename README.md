@@ -89,6 +89,7 @@ con la misma combinación, instalá esa revisión de construct y ejecutá `const
 | construct | Imagen del Guest | Revisión de la imagen | Protocolo |
 | --- | --- | --- | --- |
 | 0.1.0 | [`imagen-v0.1.0`](https://github.com/INGCOM-UNRN-P1/construct/releases/tag/imagen-v0.1.0) | la que figura en las notas del release | 1 |
+| 2027-A.0 | [`imagen-v0.1.0`](https://github.com/INGCOM-UNRN-P1/construct/releases/tag/imagen-v0.1.0) | la que figura en las notas del release | 1 |
 
 ## Uso
 
